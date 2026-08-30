@@ -49,6 +49,42 @@ namespace proyecto_backend.Services
             return relativePath;
         }
 
+        public async Task<string> SaveLogoImageAsync(IFormFile file, int establishmentId)
+        {
+            // Misma validación que el QR: el archivo debe ser una imagen de máximo 1MB
+            if (file == null || file.Length == 0)
+            {
+                throw new ArgumentException("El archivo debe ser una imagen de máximo 1MB");
+            }
+
+            if (file.Length > 1_048_576)
+            {
+                throw new ArgumentException("El archivo debe ser una imagen de máximo 1MB");
+            }
+
+            if (string.IsNullOrEmpty(file.ContentType) || !file.ContentType.StartsWith("image/"))
+            {
+                throw new ArgumentException("El archivo debe ser una imagen de máximo 1MB");
+            }
+
+            // Siempre sobreescribe el logo del establecimiento: logo-{id}.png dentro de wwwroot/uploads/logo
+            var relativePath = $"/uploads/logo/logo-{establishmentId}.png";
+            var absolutePath = GetAbsolutePath(relativePath);
+
+            var directory = Path.GetDirectoryName(absolutePath);
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            using (var fs = new FileStream(absolutePath, FileMode.Create))
+            {
+                await file.CopyToAsync(fs);
+            }
+
+            return relativePath;
+        }
+
         public string GetAbsolutePath(string relativePath)
         {
             // Normaliza: "/uploads/qr/qr-5.png" -> "uploads/qr/qr-5.png"

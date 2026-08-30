@@ -34,6 +34,7 @@ namespace proyecto_backend.Services
         }
 
         // Resuelve el HTML del QR promocional si está configurado para el establecimiento actual.
+        // Devuelve sólo el <img> (sin wrapper) para que ContentHtml controle el contenedor y su layout.
         // Devuelve string vacío si no hay QR configurado o el archivo no existe en disco.
         private async Task<string> ResolveQrHtmlAsync(int? establishmentId)
         {
@@ -61,7 +62,55 @@ namespace proyecto_backend.Services
             var bytes = await File.ReadAllBytesAsync(absPath);
             var base64 = Convert.ToBase64String(bytes);
 
-            return $"<div class='qr-section'><img src='data:image/png;base64,{base64}' /></div>";
+            return $"<img class='qr-img' src='data:image/png;base64,{base64}' />";
+        }
+
+        // Resuelve el HTML del logo del establecimiento si está configurado. Devuelve string vacío si no hay logo.
+        private async Task<string> ResolveLogoHtmlAsync(int? establishmentId)
+        {
+            if (!establishmentId.HasValue)
+            {
+                return string.Empty;
+            }
+
+            var param = await _parameterService.GetByKeyAsync("establishment_logo_path", establishmentId.Value);
+
+            if (param == null || string.IsNullOrEmpty(param.Value))
+            {
+                return string.Empty;
+            }
+
+            var absPath = System.IO.Path.Combine(
+                _env.WebRootPath ?? System.IO.Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"),
+                param.Value.TrimStart('/'));
+
+            if (!File.Exists(absPath))
+            {
+                return string.Empty;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(absPath);
+            var base64 = Convert.ToBase64String(bytes);
+
+            return $"<img class='logo-img' src='data:image/png;base64,{base64}' alt='logo' />";
+        }
+
+        // Lee el mensaje promocional (texto plano). Devuelve null si no está configurado.
+        private async Task<string> ResolvePromoMessageAsync(int? establishmentId)
+        {
+            if (!establishmentId.HasValue)
+            {
+                return null;
+            }
+
+            var param = await _parameterService.GetByKeyAsync("promo_qr_message", establishmentId.Value);
+
+            if (param == null || string.IsNullOrWhiteSpace(param.Value))
+            {
+                return null;
+            }
+
+            return param.Value.Trim();
         }
 
         public async Task<FileCheckStatus> GeneratePrinterCommand(int commandId, bool showPrice = true)
@@ -79,7 +128,15 @@ namespace proyecto_backend.Services
                     ? await ResolveQrHtmlAsync(establishment?.Id)
                     : string.Empty;
 
-                string html = ContentHtml(command, showPrice, qrHtml);
+                string logoHtml = showPrice
+                    ? await ResolveLogoHtmlAsync(establishment?.Id)
+                    : string.Empty;
+
+                string promoMessage = showPrice
+                    ? await ResolvePromoMessageAsync(establishment?.Id)
+                    : null;
+
+                string html = ContentHtml(command, showPrice, qrHtml, logoHtml, promoMessage);
 
                 // CONFIGURACIÓN DE MEDIDAS PARA 80mm
                 // 80mm son aproximadamente 226.77 puntos. 
@@ -125,7 +182,7 @@ namespace proyecto_backend.Services
             return fileCheckStatus;
         }
 
-        public string ContentHtml(Command comanda, bool showPrices, string qrHtml = "")
+        public string ContentHtml(Command comanda, bool showPrices, string qrHtml = "", string logoHtml = "", string promoMessage = null)
         {
             StringBuilder builder = new StringBuilder();
             var cultureInfo = new System.Globalization.CultureInfo("es-PE");
@@ -154,6 +211,13 @@ namespace proyecto_backend.Services
                 : "PARA LLEVAR";
 
             string nombreCliente = comanda.CustomerAnonymous ?? "CLIENTE";
+
+            // Logo del establecimiento: se imprime encima del header-title (parte superior del ticket).
+            // Si no hay logo configurado, no se renderiza nada (no deja div vacío).
+            if (!string.IsNullOrEmpty(logoHtml))
+            {
+                builder.Append($"<div class='logo-section'>{logoHtml}</div>");
+            }
 
             builder.Append($@"
         <div class='header-title'>
@@ -272,8 +336,34 @@ namespace proyecto_backend.Services
                     <div class='final-price'>S/ {totalFinal.ToString("N2", cultureInfo)}</div>
                 </div>");
 
-                // QR promocional: sólo se imprime en el comprobante final (con precios) del cliente.
-                builder.Append(qrHtml);
+                // Sección QR / promocional: sólo se imprime en el comprobante final (con precios) del cliente.
+                // Cuatro estados: QR+mensaje lado a lado, QR solo centrado, mensaje solo centrado, o nada.
+                var hasQr = !string.IsNullOrEmpty(qrHtml);
+                var hasMsg = !string.IsNullOrEmpty(promoMessage);
+
+                if (hasQr && hasMsg)
+                {
+                    // QR a la izquierda y mensaje a la derecha
+                    builder.Append("<div class='qr-section qr-side-by-side'>");
+                    builder.Append(qrHtml);
+                    builder.Append($"<div class='promo-message'>{System.Net.WebUtility.HtmlEncode(promoMessage)}</div>");
+                    builder.Append("</div>");
+                }
+                else if (hasQr)
+                {
+                    // Sólo QR, centrado
+                    builder.Append("<div class='qr-section qr-single'>");
+                    builder.Append(qrHtml);
+                    builder.Append("</div>");
+                }
+                else if (hasMsg)
+                {
+                    // Sólo mensaje, centrado
+                    builder.Append("<div class='qr-section qr-message-only'>");
+                    builder.Append($"<div class='promo-message'>{System.Net.WebUtility.HtmlEncode(promoMessage)}</div>");
+                    builder.Append("</div>");
+                }
+                // Si ninguno está configurado, no se renderiza la sección.
             }
             else
             {
@@ -377,6 +467,35 @@ namespace proyecto_backend.Services
 
         .qr-section { text-align: center; margin-top: 12px; }
         .qr-section img { width: 110px; height: 110px; }
+
+        .logo-section { text-align: center; margin: 0 0 6px 0; }
+        .logo-section img.logo-img { max-width: 80%; max-height: 90px; }
+
+        .qr-section img, .qr-section img.qr-img { width: 110px; height: 110px; }
+
+        .qr-section.qr-side-by-side {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            text-align: left;
+        }
+        .qr-section.qr-side-by-side .promo-message {
+            font-size: 13px;
+            font-weight: bold;
+            max-width: 140px;
+            line-height: 1.2;
+        }
+
+        .qr-section.qr-message-only .promo-message {
+            font-size: 14px;
+            font-weight: bold;
+            max-width: 90%;
+            margin: 0 auto;
+            line-height: 1.3;
+        }
+
+        .promo-message { font-weight: bold; }
     </style>";
         }
 

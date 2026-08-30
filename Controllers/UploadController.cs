@@ -33,5 +33,23 @@ namespace proyecto_backend.Controllers
                 return BadRequest(new { message = ex.Message });
             }
         }
+
+        // POST api/upload/logo?establishmentId=5
+        // form-data: file=<imagen>. Máx 1MB.
+        [HttpPost("logo")]
+        [RequestSizeLimit(1_048_576)]
+        public async Task<ActionResult<object>> UploadLogo(IFormFile file, [FromQuery] int establishmentId)
+        {
+            try
+            {
+                var path = await _uploadService.SaveLogoImageAsync(file, establishmentId);
+
+                return Ok(new { path });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
     }
 }
