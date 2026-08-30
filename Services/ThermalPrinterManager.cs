@@ -221,7 +221,6 @@ namespace proyecto_backend.Services
 
             builder.Append($@"
         <div class='header-title'>
-            <div class='brand'>SADO</div>
             <div class='brand-sub'>ORDEN DE PEDIDO</div>
             <div class='big-table'>{tituloMesa}</div>
         </div>
@@ -468,8 +467,15 @@ namespace proyecto_backend.Services
         .qr-section { text-align: center; margin-top: 12px; }
         .qr-section img { width: 110px; height: 110px; }
 
-        .logo-section { text-align: center; margin: 0 0 6px 0; }
-        .logo-section img.logo-img { max-width: 80%; max-height: 90px; }
+        .logo-section { text-align: center; margin: 0; padding: 0; line-height: 0; }
+        .logo-section img.logo-img {
+            max-width: 80%;
+            max-height: 90px;
+            display: block;
+            margin: 0 auto;
+            padding: 0;
+            line-height: 0;
+        }
 
         .qr-section img, .qr-section img.qr-img { width: 110px; height: 110px; }
 
