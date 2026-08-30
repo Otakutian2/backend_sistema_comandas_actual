@@ -20,6 +20,22 @@ namespace proyecto_backend.Data
                 .HasForeignKey(e => e.EmployeeId)
                 .OnDelete(DeleteBehavior.NoAction);
             });
+
+            // La FK de Parameter hacia Establishment también usa NoAction para no
+            // eliminar parámetros en cascada al borrar un establecimiento.
+            modelBuilder.Entity<Parameter>(entity =>
+            {
+                entity.HasOne(e => e.Establishment)
+                .WithMany()
+                .HasForeignKey(e => e.EstablishmentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+                // Índice único sobre (EstablishmentId, Key) sólo cuando IsActive = 1
+                // para evitar duplicados activos por combinación establecimiento/clave
+                entity.HasIndex(p => new { p.EstablishmentId, p.Key })
+                      .HasFilter("[is_active] = 1")
+                      .IsUnique();
+            });
         }
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -43,5 +59,6 @@ namespace proyecto_backend.Data
         public DbSet<ReceiptDetails> ReceiptDetails { get; set; } = default!;
         public DbSet<Customer> Customer { get; set; } = default!;
         public DbSet<CommandDetailsExtras> CommandDetailsExtras { get; set; } = default!;
+        public DbSet<Parameter> Parameter { get; set; } = default!;
     }
 }

@@ -3,9 +3,11 @@ using iText.Html2pdf.Attach.Impl;
 using iText.Kernel.Geom;
 using iText.Kernel.Pdf;
 using iText.Layout;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using proyecto_backend.Interfaces;
 using proyecto_backend.Models;
+using proyecto_backend.Schemas;
 using proyecto_backend.Utils;
 using System.IO;
 using System.Text;
@@ -15,10 +17,51 @@ namespace proyecto_backend.Services
     public class ThermalPrinterManager
     {
         private readonly ICommand _commandService;
+        private readonly IParameter _parameterService;
+        private readonly IEstablishment _establishmentService;
+        private readonly IWebHostEnvironment _env;
 
-        public ThermalPrinterManager(ICommand command)
+        public ThermalPrinterManager(
+            ICommand command,
+            IParameter parameterService,
+            IEstablishment establishmentService,
+            IWebHostEnvironment env)
         {
             _commandService = command;
+            _parameterService = parameterService;
+            _establishmentService = establishmentService;
+            _env = env;
+        }
+
+        // Resuelve el HTML del QR promocional si está configurado para el establecimiento actual.
+        // Devuelve string vacío si no hay QR configurado o el archivo no existe en disco.
+        private async Task<string> ResolveQrHtmlAsync(int? establishmentId)
+        {
+            if (!establishmentId.HasValue)
+            {
+                return string.Empty;
+            }
+
+            var param = await _parameterService.GetByKeyAsync("promo_qr_image_path", establishmentId.Value);
+
+            if (param == null || string.IsNullOrEmpty(param.Value))
+            {
+                return string.Empty;
+            }
+
+            var absPath = System.IO.Path.Combine(
+                _env.WebRootPath ?? System.IO.Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"),
+                param.Value.TrimStart('/'));
+
+            if (!File.Exists(absPath))
+            {
+                return string.Empty;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(absPath);
+            var base64 = Convert.ToBase64String(bytes);
+
+            return $"<div class='qr-section'><img src='data:image/png;base64,{base64}' /></div>";
         }
 
         public async Task<FileCheckStatus> GeneratePrinterCommand(int commandId, bool showPrice = true)
@@ -30,7 +73,13 @@ namespace proyecto_backend.Services
                 Command command = await _commandService.GetById(commandId);
                 if (command == null) return fileCheckStatus;
 
-                string html = ContentHtml(command, showPrice);
+                // El sistema es single-tenant: se toma el primer establecimiento para resolver el QR.
+                var establishment = await _establishmentService.GetFirstOrDefault();
+                string qrHtml = showPrice
+                    ? await ResolveQrHtmlAsync(establishment?.Id)
+                    : string.Empty;
+
+                string html = ContentHtml(command, showPrice, qrHtml);
 
                 // CONFIGURACIÓN DE MEDIDAS PARA 80mm
                 // 80mm son aproximadamente 226.77 puntos. 
@@ -76,7 +125,7 @@ namespace proyecto_backend.Services
             return fileCheckStatus;
         }
 
-        public string ContentHtml(Command comanda, bool showPrices)
+        public string ContentHtml(Command comanda, bool showPrices, string qrHtml = "")
         {
             StringBuilder builder = new StringBuilder();
             var cultureInfo = new System.Globalization.CultureInfo("es-PE");
@@ -222,6 +271,9 @@ namespace proyecto_backend.Services
                     <div class='final-title'>TOTAL A PAGAR</div>
                     <div class='final-price'>S/ {totalFinal.ToString("N2", cultureInfo)}</div>
                 </div>");
+
+                // QR promocional: sólo se imprime en el comprobante final (con precios) del cliente.
+                builder.Append(qrHtml);
             }
             else
             {
@@ -322,6 +374,9 @@ namespace proyecto_backend.Services
         .final-price { font-size: 28px; font-weight: 900; }
 
         .footer { text-align: center; margin-top: 25px; font-size: 12px; font-weight: bold; }
+
+        .qr-section { text-align: center; margin-top: 12px; }
+        .qr-section img { width: 110px; height: 110px; }
     </style>";
         }
 

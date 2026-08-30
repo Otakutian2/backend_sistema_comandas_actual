@@ -30,6 +30,8 @@ builder.Services.AddScoped<ICustomer, CustomerService>();
 builder.Services.AddScoped<IReceiptType, ReceiptTypeServices>();
 builder.Services.AddScoped<IReport, ReportService>();
 builder.Services.AddScoped<IEmail, EmailService>();
+builder.Services.AddScoped<IParameter, ParameterService>();
+builder.Services.AddScoped<IUploadService, UploadService>();
 builder.Services.AddScoped<ThermalPrinterManager>();
 // Add services to the container.
 builder.Services
@@ -138,6 +140,8 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseHttpsRedirection();
+
+app.UseStaticFiles(); // para servir imágenes en wwwroot/uploads
 
 app.UseCors("CorsPolicy");
 
