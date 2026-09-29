@@ -9,11 +9,15 @@ namespace proyecto_backend.Schemas
         public string CustomerAnonymous { get; set; }
         public decimal Discount { get; set; }
         public string DiscountType { get; set; } = string.Empty;
+
+        // ID del cliente asociado a la comanda (opcional: anónimo o consumidor final sin registro).
+        public int? CustomerId { get; set; }
     }
 
     public class CommandCreate : CommandPrincipal
     {
         public int? TableRestaurantId { get; set; }
+        public int? CustomerId { get; set; }
 
         [Required(ErrorMessage = "Los platos de la comanda son requeridas")]
         [MinLength(1, ErrorMessage = "La comanda debe tener al menos un plato")]
@@ -35,6 +39,8 @@ namespace proyecto_backend.Schemas
         public TableRestaurantGet TableRestaurant { get; set; }
         public CommandStateGet CommandState { get; set; }
         public EmployeeGet Employee { get; set; }
+        public int? CustomerId { get; set; }
+        public CustomerGet? Customer { get; set; }
         public List<CommandDetailsGet> CommandDetailsCollection { get; set; } = new List<CommandDetailsGet>();
     }
 
