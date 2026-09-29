@@ -53,5 +53,8 @@ namespace proyecto_backend.Models
         public DateTime? UpdatedAt { get; set; }
 
         public CustomerDocumentType? DocumentType { get; set; }
+
+        // Navegación inversa 1-a-muchos hacia las direcciones del cliente
+        public List<CustomerAddress> CustomerAddressCollection { get; } = new List<CustomerAddress>();
     }
 }

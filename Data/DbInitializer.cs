@@ -1,4 +1,5 @@
-﻿using proyecto_backend.Models;
+﻿using Microsoft.EntityFrameworkCore;
+using proyecto_backend.Models;
 using proyecto_backend.Utils;
 
 namespace proyecto_backend.Data
@@ -67,14 +68,56 @@ namespace proyecto_backend.Data
                 context.SaveChanges();
             }
 
+            // Seed CustomerDocumentType (idempotente)
+            if (!context.CustomerDocumentType.Any())
+            {
+                await context.CustomerDocumentType.AddRangeAsync(
+                    new CustomerDocumentType { Id = 1, Code = "DNI",        Name = "DNI" },
+                    new CustomerDocumentType { Id = 2, Code = "RUC",        Name = "RUC" },
+                    new CustomerDocumentType { Id = 3, Code = "CE",         Name = "Carnet de Extranjería" },
+                    new CustomerDocumentType { Id = 4, Code = "PASAPORTE",  Name = "Pasaporte" },
+                    new CustomerDocumentType { Id = 5, Code = "OTROS",      Name = "Otros" }
+                );
+                await context.SaveChangesAsync();
+            }
+
+            // Seed Customer (idempotente — sólo agrega si la tabla está vacía;
+            // si ya existe la fila legacy, la retroalimenta con los nuevos campos sin sobrescribir)
             if (!context.Customer.Any())
             {
                 await context.Customer.AddAsync(new Customer()
                 {
                     FirstName = "Cliente",
                     LastName = string.Empty,
-                    Dni = "88888888"
-                }); ;
+                    Dni = "88888888",
+                    FullName = "Cliente",
+                    Document = "88888888",
+                    DocumentTypeId = 1,    // DNI
+                    IsActive = true,
+                    IsFinalConsumer = true,
+                    CreatedAt = DateTime.Now
+                });
+                await context.SaveChangesAsync();
+            }
+            else
+            {
+                // Backfill defensivo de la fila legacy: sólo asigna los campos que están NULL,
+                // nunca sobrescribe valores válidos ya ingresados por el usuario.
+                var existing = await context.Customer.FirstOrDefaultAsync();
+                if (existing != null)
+                {
+                    if (string.IsNullOrWhiteSpace(existing.FullName))
+                        existing.FullName = ($"{existing.FirstName} {existing.LastName}").Trim();
+                    if (string.IsNullOrWhiteSpace(existing.Document))
+                        existing.Document = existing.Dni;
+                    if (!existing.DocumentTypeId.HasValue)
+                        existing.DocumentTypeId = 1;
+                    if (!existing.IsFinalConsumer)
+                        existing.IsFinalConsumer = true;
+                    if (!existing.CreatedAt.HasValue || existing.CreatedAt == default)
+                        existing.CreatedAt = DateTime.Now;
+                    await context.SaveChangesAsync();
+                }
             }
 
             if (!context.Role.Any())

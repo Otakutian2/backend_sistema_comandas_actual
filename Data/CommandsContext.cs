@@ -36,6 +36,30 @@ namespace proyecto_backend.Data
                       .HasFilter("[is_active] = 1")
                       .IsUnique();
             });
+
+            // CustomerAddress → Customer (muchos-a-uno, NoAction)
+            // No se elimina en cascada para no perder direcciones al borrar un cliente.
+            modelBuilder.Entity<CustomerAddress>()
+                .HasOne(ca => ca.Customer)
+                .WithMany(c => c.CustomerAddressCollection)
+                .HasForeignKey(ca => ca.CustomerId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // Customer → CustomerDocumentType (muchos-a-uno, NoAction)
+            // El tipo de documento no debe arrastrar clientes al ser eliminado.
+            modelBuilder.Entity<Customer>()
+                .HasOne(c => c.DocumentType)
+                .WithMany()
+                .HasForeignKey(c => c.DocumentTypeId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // Command → Customer (FK opcional, NoAction)
+            // El cliente no debe arrastrar comandas al ser eliminado.
+            modelBuilder.Entity<Command>()
+                .HasOne(c => c.Customer)
+                .WithMany()
+                .HasForeignKey(c => c.CustomerId)
+                .OnDelete(DeleteBehavior.NoAction);
         }
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -58,6 +82,8 @@ namespace proyecto_backend.Data
         public DbSet<ReceiptType> ReceiptType { get; set; } = default!;
         public DbSet<ReceiptDetails> ReceiptDetails { get; set; } = default!;
         public DbSet<Customer> Customer { get; set; } = default!;
+        public DbSet<CustomerDocumentType> CustomerDocumentType { get; set; } = default!;
+        public DbSet<CustomerAddress> CustomerAddress { get; set; } = default!;
         public DbSet<CommandDetailsExtras> CommandDetailsExtras { get; set; } = default!;
         public DbSet<Parameter> Parameter { get; set; } = default!;
     }
