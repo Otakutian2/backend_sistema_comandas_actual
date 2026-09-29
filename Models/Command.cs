@@ -37,6 +37,11 @@ namespace proyecto_backend.Models
         public int EmployeeId { get; set; }
         public Employee Employee { get; set; }
 
+        [Column("customer_id")]
+        public int? CustomerId { get; set; }
+
+        public Customer? Customer { get; set; }
+
         public decimal Discount { get; set; }
         public string DiscountType { get; set; }
 
