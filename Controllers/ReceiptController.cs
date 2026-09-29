@@ -21,9 +21,10 @@ namespace proyecto_backend.Controllers
         private readonly ITableRestaurant _tableService;
         private readonly IAuth _authService;
         private readonly IPaymentMethod _paymentMethodService;
+        private readonly ICustomer _customerService;
         private readonly int IGV = 18;
 
-        public ReceiptController(IReceipt receiptService, ICommand commandService, ITableRestaurant tableService, ICash cashService, IReceiptType receiptTypeService, IAuth authService, IPaymentMethod paymentMethodService)
+        public ReceiptController(IReceipt receiptService, ICommand commandService, ITableRestaurant tableService, ICash cashService, IReceiptType receiptTypeService, IAuth authService, IPaymentMethod paymentMethodService, ICustomer customerService)
         {
             _receiptService = receiptService;
             _commandService = commandService;
@@ -32,6 +33,7 @@ namespace proyecto_backend.Controllers
             _receiptTypeService = receiptTypeService;
             _authService = authService;
             _paymentMethodService = paymentMethodService;
+            _customerService = customerService;
         }
 
         [HttpGet]
@@ -100,7 +102,13 @@ namespace proyecto_backend.Controllers
                 return BadRequest("No se encontró al menos un método de pago en la lista o hay elementos repetidos");
             }
 
-            receipt.CustomerId ??= 1;
+            // Resolución del customerId con cadena de fallback explícita:
+            // (1) override UI: si el body trae customerId, usarlo
+            // (2) herencia desde Command: si el Command tiene customerId, heredar
+            // (3) consumidor final: si ninguna de las anteriores, usar el flag IsFinalConsumer
+            receipt.CustomerId = receipt.CustomerId
+                ?? command?.CustomerId
+                ?? await _customerService.GetFinalConsumerIdAsync();
 
             var discount = command.Discount;
             var totalFinal = command.TotalOrderPrice;
