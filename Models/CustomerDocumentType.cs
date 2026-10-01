@@ -4,6 +4,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace proyecto_backend.Models
 {
+    [Table("customer_document_type")]
     [Index(nameof(Code), IsUnique = true)]
     public class CustomerDocumentType
     {

@@ -103,21 +103,20 @@ namespace proyecto_backend.Data
             {
                 // Backfill defensivo de la fila legacy: sólo asigna los campos que están NULL,
                 // nunca sobrescribe valores válidos ya ingresados por el usuario.
-                var existing = await context.Customer.FirstOrDefaultAsync();
-                if (existing != null)
-                {
-                    if (string.IsNullOrWhiteSpace(existing.FullName))
-                        existing.FullName = ($"{existing.FirstName} {existing.LastName}").Trim();
-                    if (string.IsNullOrWhiteSpace(existing.Document))
-                        existing.Document = existing.Dni;
-                    if (!existing.DocumentTypeId.HasValue)
-                        existing.DocumentTypeId = 1;
-                    if (!existing.IsFinalConsumer)
-                        existing.IsFinalConsumer = true;
-                    if (!existing.CreatedAt.HasValue || existing.CreatedAt == default)
-                        existing.CreatedAt = DateTime.Now;
-                    await context.SaveChangesAsync();
-                }
+                //var existing = await context.Customer.FirstOrDefaultAsync();
+                //if (existing != null)
+                //{
+                //    if (string.IsNullOrWhiteSpace(existing.FullName))
+                //        existing.FullName = ($"{existing.FirstName} {existing.LastName}").Trim();
+                //    if (string.IsNullOrWhiteSpace(existing.Document))
+                //        existing.Document = existing.Dni;
+                //    if (!existing.DocumentTypeId.HasValue)
+                //        existing.DocumentTypeId = 1;
+                //    if (!existing.IsFinalConsumer)
+                //        existing.IsFinalConsumer = true;
+                //        existing.CreatedAt = DateTime.Now;
+                //    await context.SaveChangesAsync();
+                //}
             }
 
             if (!context.Role.Any())

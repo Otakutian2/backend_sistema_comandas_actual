@@ -1,4 +1,4 @@
-﻿using Mapster;
+using Mapster;
 using Microsoft.EntityFrameworkCore;
 using proyecto_backend.Data;
 using proyecto_backend.Interfaces;
@@ -269,6 +269,191 @@ namespace proyecto_backend.Services
                     CreatedAt = DateTime.Now
                 });
             }
+        }
+
+        public async Task<CustomerPurchaseHistoryDto?> GetPurchaseHistoryAsync(
+            int customerId,
+            DateTime? startDate = null,
+            DateTime? endDate = null,
+            int? receiptTypeId = null)
+        {
+            var customer = await _context.Customer
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == customerId);
+            if (customer == null) return null;
+
+            var baseReceiptsQuery = _context.Receipt
+                .AsNoTracking()
+                .Where(r => r.CustomerId == customerId);
+
+            // 1. Estadísticas agregadas globales ejecutadas DIRECTO en base de datos (0 carga de entidades en memoria)
+            var statsAgg = await baseReceiptsQuery
+                .GroupBy(r => 1)
+                .Select(g => new
+                {
+                    TotalPurchases = g.Count(),
+                    TotalSpent = g.Sum(r => r.TotalPrice),
+                    LastPurchaseDate = g.Max(r => (DateTime?)r.CreatedAt)
+                })
+                .FirstOrDefaultAsync();
+
+            var totalPurchases = statsAgg?.TotalPurchases ?? 0;
+            var totalSpent = statsAgg != null ? Math.Round(statsAgg.TotalSpent * 10) / 10 : 0m;
+            var averageTicket = totalPurchases > 0 ? Math.Round(totalSpent / totalPurchases, 2) : 0m;
+            var lastPurchaseDate = statsAgg?.LastPurchaseDate;
+
+            // 2. Plato favorito ejecutado DIRECTO en base de datos (GROUP BY + TOP 1)
+            var favoriteGroup = await (from r in _context.Receipt
+                                       where r.CustomerId == customerId
+                                       join cd in _context.CommandDetails on r.CommandId equals cd.CommandId
+                                       join d in _context.Dish on cd.DishId equals d.Id
+                                       group cd by d.Name into g
+                                       orderby g.Sum(x => x.DishQuantity) descending
+                                       select new
+                                       {
+                                           DishName = g.Key,
+                                           TotalCount = g.Sum(x => x.DishQuantity)
+                                       })
+                                       .FirstOrDefaultAsync();
+
+            var stats = new CustomerPurchaseStatsDto
+            {
+                TotalPurchases = totalPurchases,
+                TotalSpent = totalSpent,
+                AverageTicket = averageTicket,
+                FavoriteDishName = favoriteGroup?.DishName,
+                FavoriteDishCount = favoriteGroup?.TotalCount ?? 0,
+                LastPurchaseDate = lastPurchaseDate
+            };
+
+            // 3. Consulta de recibos para la tabla (con filtros y limitada a 100 registros recientes para máxima velocidad)
+            var filteredQuery = baseReceiptsQuery;
+
+            if (startDate.HasValue)
+            {
+                filteredQuery = filteredQuery.Where(r => r.CreatedAt >= startDate.Value.Date);
+            }
+
+            if (endDate.HasValue)
+            {
+                var endOfDay = endDate.Value.Date.AddDays(1).AddTicks(-1);
+                filteredQuery = filteredQuery.Where(r => r.CreatedAt <= endOfDay);
+            }
+
+            if (receiptTypeId.HasValue && receiptTypeId.Value > 0)
+            {
+                filteredQuery = filteredQuery.Where(r => r.ReceiptTypeId == receiptTypeId.Value);
+            }
+
+            var recentReceipts = await filteredQuery
+                .OrderByDescending(r => r.CreatedAt)
+                .Take(100)
+                .Select(r => new
+                {
+                    r.Id,
+                    r.CommandId,
+                    ReceiptTypeName = r.ReceiptType != null ? r.ReceiptType.Name : "Comprobante",
+                    r.CreatedAt,
+                    TotalPrice = Math.Round(r.TotalPrice * 10) / 10,
+                    Discount = r.Discount,
+                    PaymentMethods = r.ReceiptDetailsCollection
+                        .Where(rd => rd.PaymentMethod != null)
+                        .Select(rd => rd.PaymentMethod.Name)
+                        .Distinct()
+                        .ToList()
+                })
+                .ToListAsync();
+
+            if (!recentReceipts.Any())
+            {
+                return new CustomerPurchaseHistoryDto
+                {
+                    CustomerId = customer.Id,
+                    CustomerFullName = customer.FullName ?? $"{customer.FirstName} {customer.LastName}".Trim(),
+                    Stats = stats,
+                    Purchases = new List<CustomerPurchaseItemDto>()
+                };
+            }
+
+            var commandIds = recentReceipts.Select(r => r.CommandId).Distinct().ToList();
+
+            // 4. Detalle de platos (guiado por ReceiptService.GetSalesDataPerDate)
+            var dishesInfo = await (from cd in _context.CommandDetails
+                                    join d in _context.Dish on cd.DishId equals d.Id
+                                    where commandIds.Contains(cd.CommandId)
+                                    select new
+                                    {
+                                        cd.Id,
+                                        cd.CommandId,
+                                        DishName = d.Name,
+                                        cd.DishQuantity,
+                                        cd.DishPrice,
+                                        DishOrderPrice = Math.Round(cd.DishPrice * cd.DishQuantity, 2)
+                                    })
+                                    .ToListAsync();
+
+            var commandDetailIds = dishesInfo.Select(d => d.Id).ToList();
+
+            // 5. Extras de los platos (guiado por ReceiptService.GetSalesDataPerDate)
+            var extrasInfo = await (from e in _context.CommandDetailsExtras
+                                    join d in _context.Dish on e.ExtraDishId equals d.Id
+                                    where commandDetailIds.Contains(e.CommandDetailsId)
+                                    select new
+                                    {
+                                        e.CommandDetailsId,
+                                        ExtraName = d.Name,
+                                        ExtraQuantity = e.Quantity,
+                                        ExtraPrice = d.Price,
+                                        ExtraOrderPrice = Math.Round(d.Price * e.Quantity, 2)
+                                    })
+                                    .ToListAsync();
+
+            var extrasLookup = extrasInfo
+                .GroupBy(e => e.CommandDetailsId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => new CustomerPurchaseExtraItemDto
+                    {
+                        ExtraName = x.ExtraName,
+                        Quantity = x.ExtraQuantity,
+                        Price = Math.Round(x.ExtraPrice * 10) / 10,
+                        Subtotal = x.ExtraOrderPrice
+                    }).ToList()
+                );
+
+            var dishesLookup = dishesInfo
+                .GroupBy(d => d.CommandId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(cd => new CustomerPurchaseDishItemDto
+                    {
+                        DishName = cd.DishName,
+                        Quantity = cd.DishQuantity,
+                        Price = Math.Round(cd.DishPrice * 10) / 10,
+                        Subtotal = cd.DishOrderPrice,
+                        Extras = extrasLookup.TryGetValue(cd.Id, out var extrasList) ? extrasList : new List<CustomerPurchaseExtraItemDto>()
+                    }).ToList()
+                );
+
+            var purchases = recentReceipts.Select(r => new CustomerPurchaseItemDto
+            {
+                ReceiptId = r.Id,
+                CommandId = r.CommandId,
+                ReceiptTypeName = r.ReceiptTypeName,
+                CreatedAt = r.CreatedAt,
+                TotalPrice = r.TotalPrice,
+                Discount = r.Discount,
+                PaymentMethods = r.PaymentMethods,
+                Dishes = dishesLookup.TryGetValue(r.CommandId, out var dishesList) ? dishesList : new List<CustomerPurchaseDishItemDto>()
+            }).ToList();
+
+            return new CustomerPurchaseHistoryDto
+            {
+                CustomerId = customer.Id,
+                CustomerFullName = customer.FullName ?? $"{customer.FirstName} {customer.LastName}".Trim(),
+                Stats = stats,
+                Purchases = purchases
+            };
         }
     }
 }

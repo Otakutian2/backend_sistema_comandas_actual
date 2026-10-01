@@ -1,4 +1,4 @@
-﻿using proyecto_backend.Models;
+using proyecto_backend.Models;
 using proyecto_backend.Schemas;
 
 namespace proyecto_backend.Interfaces
@@ -20,6 +20,7 @@ namespace proyecto_backend.Interfaces
         public Task<int> GetFinalConsumerIdAsync();
         public Task<CustomerGet?> GetByIdWithDetails(int id);
         public Task<PagedResult<CustomerGet>> SearchAsync(CustomerSearchFilters filters, int page = 1, int pageSize = 20);
+        public Task<CustomerPurchaseHistoryDto?> GetPurchaseHistoryAsync(int customerId, DateTime? startDate = null, DateTime? endDate = null, int? receiptTypeId = null);
     }
 
     public class CustomerSearchFilters

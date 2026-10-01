@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace proyecto_backend.Models
 {
+    [Table("customer_address")]
     public class CustomerAddress
     {
         public int Id { get; set; }

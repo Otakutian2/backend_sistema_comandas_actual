@@ -1,4 +1,4 @@
-﻿using Mapster;
+using Mapster;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using proyecto_backend.Interfaces;
@@ -169,6 +169,22 @@ namespace proyecto_backend.Controllers
             {
                 return BadRequest(new { message = ex.Message });
             }
+        }
+
+        // GET /api/customer/{id}/purchase-history?startDate=&endDate=&receiptTypeId=
+        [HttpGet("{id}/purchase-history")]
+        public async Task<ActionResult<CustomerPurchaseHistoryDto>> GetPurchaseHistory(
+            int id,
+            [FromQuery] DateTime? startDate,
+            [FromQuery] DateTime? endDate,
+            [FromQuery] int? receiptTypeId)
+        {
+            var history = await _customerService.GetPurchaseHistoryAsync(id, startDate, endDate, receiptTypeId);
+            if (history == null)
+            {
+                return NotFound("Cliente no encontrado");
+            }
+            return Ok(history);
         }
     }
 }

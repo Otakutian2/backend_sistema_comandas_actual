@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 using System.ComponentModel.DataAnnotations;
 
 namespace proyecto_backend.Schemas
@@ -49,5 +49,52 @@ namespace proyecto_backend.Schemas
         [ValidateNever] public string FirstName { get; set; } = string.Empty;
         [ValidateNever] public string LastName { get; set; } = string.Empty;
         [ValidateNever] public string Dni { get; set; } = string.Empty;
+    }
+
+    public class CustomerPurchaseStatsDto
+    {
+        public int TotalPurchases { get; set; }
+        public decimal TotalSpent { get; set; }
+        public decimal AverageTicket { get; set; }
+        public string? FavoriteDishName { get; set; }
+        public int FavoriteDishCount { get; set; }
+        public DateTime? LastPurchaseDate { get; set; }
+    }
+
+    public class CustomerPurchaseExtraItemDto
+    {
+        public string ExtraName { get; set; } = string.Empty;
+        public int Quantity { get; set; }
+        public decimal Price { get; set; }
+        public decimal Subtotal { get; set; }
+    }
+
+    public class CustomerPurchaseDishItemDto
+    {
+        public string DishName { get; set; } = string.Empty;
+        public int Quantity { get; set; }
+        public decimal Price { get; set; }
+        public decimal Subtotal { get; set; }
+        public List<CustomerPurchaseExtraItemDto> Extras { get; set; } = new();
+    }
+
+    public class CustomerPurchaseItemDto
+    {
+        public int ReceiptId { get; set; }
+        public int CommandId { get; set; }
+        public string ReceiptTypeName { get; set; } = string.Empty;
+        public DateTime CreatedAt { get; set; }
+        public decimal TotalPrice { get; set; }
+        public decimal Discount { get; set; }
+        public List<string> PaymentMethods { get; set; } = new();
+        public List<CustomerPurchaseDishItemDto> Dishes { get; set; } = new();
+    }
+
+    public class CustomerPurchaseHistoryDto
+    {
+        public int CustomerId { get; set; }
+        public string CustomerFullName { get; set; } = string.Empty;
+        public CustomerPurchaseStatsDto Stats { get; set; } = new();
+        public List<CustomerPurchaseItemDto> Purchases { get; set; } = new();
     }
 }

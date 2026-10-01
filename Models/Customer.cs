@@ -4,6 +4,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace proyecto_backend.Models
 {
+    [Table("customer")]
     [Index(nameof(Dni), IsUnique = true)]
     public class Customer
     {

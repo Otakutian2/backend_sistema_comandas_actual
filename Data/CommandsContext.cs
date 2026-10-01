@@ -1,4 +1,4 @@
-﻿
+
 using Microsoft.EntityFrameworkCore;
 using proyecto_backend.Models;
 
@@ -19,6 +19,8 @@ namespace proyecto_backend.Data
                 .WithMany(e => e.ReceiptCollection)
                 .HasForeignKey(e => e.EmployeeId)
                 .OnDelete(DeleteBehavior.NoAction);
+
+                entity.HasIndex(r => new { r.CustomerId, r.CreatedAt });
             });
 
             // La FK de Parameter hacia Establishment también usa NoAction para no
