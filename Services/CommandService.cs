@@ -26,6 +26,7 @@ namespace proyecto_backend.Services
                 .Include(c => c.Employee.User)
                 .Include(c => c.Employee.Role)
                 .Include(c => c.CommandState)
+                .Include(c => c.Customer).ThenInclude(cu => cu.DocumentType)
                 .Include(c => c.CommandDetailsCollection).ThenInclude(d => d.Dish).ThenInclude(ca => ca.Category)
                 .Include(c => c.CommandDetailsCollection).ThenInclude(d => d.Extras).ThenInclude(e => e.ExtraDish)
                 .ToListAsync();
@@ -40,6 +41,7 @@ namespace proyecto_backend.Services
                 .Include(c => c.Employee.User)
                 .Include(c => c.Employee.Role)
                 .Include(c => c.CommandState)
+                .Include(c => c.Customer).ThenInclude(cu => cu.DocumentType)
                 .Include(c => c.CommandDetailsCollection).ThenInclude(d => d.Dish).ThenInclude(ca => ca.Category)
                 .Include(c => c.CommandDetailsCollection).ThenInclude(d => d.Extras).ThenInclude(e => e.ExtraDish)
                 .FirstOrDefaultAsync(c => c.Id == id);
@@ -113,6 +115,14 @@ namespace proyecto_backend.Services
                     _context.TableRestaurant.Update(table);
                 }
 
+                await EnsureCustomerExists(command.CustomerId);
+                if (command.CustomerId != null)
+                    command.CustomerAnonymous = null;
+
+                var requestedAddressId = command.CustomerAddressId;
+                command.CustomerAddressId = null;
+                await ApplyDeliveryAddress(command, tableId, command.CustomerId, requestedAddressId, command.DeliveryAddress);
+
                 command.CommandStateId = (int)CommandStateEnum.Prepared;
                 command.TableRestaurantId = tableId; 
                 command.SeatCount = seatCount;
@@ -185,6 +195,62 @@ namespace proyecto_backend.Services
                 await transaction.RollbackAsync();
                 throw; // Re-lanzamos la excepción para que el Controller la maneje o el Middleware de errores
             }
+        }
+
+        // Resuelve la dirección de entrega de un pedido para llevar:
+        // - con mesa: no lleva dirección;
+        // - con dirección registrada: debe ser del cliente y estar activa; se guarda una copia del texto;
+        // - cliente anónimo: texto libre opcional; cliente registrado sin dirección = recojo en local.
+        private async Task ApplyDeliveryAddress(
+            Command target,
+            int? tableId,
+            int? customerId,
+            int? customerAddressId,
+            string deliveryAddressText)
+        {
+            if (tableId != null)
+            {
+                target.CustomerAddressId = null;
+                target.DeliveryAddress = null;
+                return;
+            }
+
+            if (customerAddressId != null)
+            {
+                if (customerId == null)
+                    throw new InvalidOperationException("La dirección de entrega requiere un cliente registrado.");
+
+                var address = await _context.CustomerAddress
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.Id == customerAddressId.Value
+                                              && a.CustomerId == customerId.Value);
+
+                // Misma dirección ya guardada en la comanda: se conserva la copia original aunque
+                // el cliente la haya editado o dado de baja después (no bloquea editar la comanda).
+                bool unchanged = address != null
+                                 && target.CustomerAddressId == address.Id
+                                 && !string.IsNullOrWhiteSpace(target.DeliveryAddress);
+
+                if (address == null || (!address.IsActive && !unchanged))
+                    throw new InvalidOperationException("La dirección seleccionada no pertenece al cliente o no está activa.");
+                target.CustomerAddressId = address.Id;
+                if (!unchanged)
+                    target.DeliveryAddress = address.Address;
+                return;
+            }
+
+            target.CustomerAddressId = null;
+            var freeText = deliveryAddressText?.Trim();
+            target.DeliveryAddress = customerId == null && !string.IsNullOrEmpty(freeText) ? freeText : null;
+        }
+
+        private async Task EnsureCustomerExists(int? customerId)
+        {
+            if (customerId == null) return;
+
+            bool exists = await _context.Customer.AnyAsync(c => c.Id == customerId.Value);
+            if (!exists)
+                throw new InvalidOperationException("El cliente seleccionado no existe.");
         }
 
         public async Task<Command> UpdateCommand(int id, CommandUpdate commandDto)
@@ -296,7 +362,19 @@ namespace proyecto_backend.Services
                     existingCommand.Discount = commandDto.Discount;
                 existingCommand.DiscountType = commandDto.DiscountType;
                 existingCommand.TotalOrderPrice = Math.Round(newTotal * 10) / 10;
-                existingCommand.CustomerAnonymous = commandDto.CustomerAnonymous;
+                // Cliente registrado XOR anónimo: un customerId borra el nombre libre;
+                // customerId null (modo anónimo) desvincula al cliente registrado.
+                await EnsureCustomerExists(commandDto.CustomerId);
+                existingCommand.CustomerId = commandDto.CustomerId;
+                existingCommand.CustomerAnonymous = commandDto.CustomerId != null
+                    ? null
+                    : commandDto.CustomerAnonymous;
+                await ApplyDeliveryAddress(
+                    existingCommand,
+                    existingCommand.TableRestaurantId,
+                    commandDto.CustomerId,
+                    commandDto.CustomerAddressId,
+                    commandDto.DeliveryAddress);
 
                 if (existingCommand.TableRestaurantId == null)
                     existingCommand.SeatCount = null;

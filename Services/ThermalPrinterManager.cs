@@ -1,4 +1,4 @@
-﻿using iText.Html2pdf;
+using iText.Html2pdf;
 using iText.Html2pdf.Attach.Impl;
 using iText.Kernel.Geom;
 using iText.Kernel.Pdf;
@@ -210,7 +210,12 @@ namespace proyecto_backend.Services
                 ? $"MESA {comanda.TableRestaurantId}"
                 : "PARA LLEVAR";
 
-            string nombreCliente = comanda.CustomerAnonymous ?? "CLIENTE";
+            string nombreCliente = comanda.Customer?.FullName ?? comanda.CustomerAnonymous ?? "CLIENTE";
+
+            // Pedido para llevar: dirección de entrega guardada o recojo en local.
+            string entregaHtml = comanda.TableRestaurantId.HasValue
+                ? string.Empty
+                : $"<div class='info-row'><span class='lbl'>ENTREGA:</span> {System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(comanda.DeliveryAddress) ? "RECOJO EN LOCAL" : comanda.DeliveryAddress.ToUpper())}</div>";
 
             // Logo del establecimiento: se imprime encima del header-title (parte superior del ticket).
             // Si no hay logo configurado, no se renderiza nada (no deja div vacío).
@@ -231,6 +236,7 @@ namespace proyecto_backend.Services
             <div class='info-row'><span class='lbl'>FECHA:</span> {fecha}</div>
             <div class='info-row'><span class='lbl'>HORA:</span> {hora}</div>
             <div class='info-row'><span class='lbl'>CLIENTE:</span> {nombreCliente.ToUpper()}</div>
+            {entregaHtml}
             <div class='info-row' style='margin-top:2px'>
                 <span class='lbl'>PRODUCTOS:</span> 
                 <span style='font-weight:900; font-size:12px'>{totalProductos}</span>
@@ -342,11 +348,11 @@ namespace proyecto_backend.Services
 
                 if (hasQr && hasMsg)
                 {
-                    // QR a la izquierda y mensaje a la derecha
-                    builder.Append("<div class='qr-section qr-side-by-side'>");
-                    builder.Append(qrHtml);
-                    builder.Append($"<div class='promo-message'>{System.Net.WebUtility.HtmlEncode(promoMessage)}</div>");
-                    builder.Append("</div>");
+                    // QR a la izquierda y mensaje a la derecha usando tabla HTML fija compatible con iText7 y térmicas
+                    builder.Append("<table class='qr-table-side-by-side'><tr>");
+                    builder.Append($"<td class='qr-col-left'>{qrHtml}</td>");
+                    builder.Append($"<td class='qr-col-right'>{System.Net.WebUtility.HtmlEncode(promoMessage)}</td>");
+                    builder.Append("</tr></table>");
                 }
                 else if (hasQr)
                 {
@@ -465,32 +471,41 @@ namespace proyecto_backend.Services
         .footer { text-align: center; margin-top: 25px; font-size: 12px; font-weight: bold; }
 
         .qr-section { text-align: center; margin-top: 12px; }
-        .qr-section img { width: 110px; height: 110px; }
-
-        .logo-section { text-align: center; margin: 0; padding: 0; line-height: 0; }
-        .logo-section img.logo-img {
-            max-width: 80%;
-            max-height: 90px;
+        .qr-section img, .qr-section img.qr-img {
+            width: 110px;
+            height: 110px;
             display: block;
             margin: 0 auto;
-            padding: 0;
-            line-height: 0;
         }
 
-        .qr-section img, .qr-section img.qr-img { width: 110px; height: 110px; }
-
-        .qr-section.qr-side-by-side {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
+        /* Tabla fija lado a lado compatible con iText7 pdfHTML y papel térmico de 72mm */
+        .qr-table-side-by-side {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            table-layout: fixed;
+        }
+        .qr-col-left {
+            width: 48%;
+            vertical-align: middle;
+            text-align: center;
+            padding-right: 10px;
+        }
+        .qr-col-left img, .qr-col-left img.qr-img {
+            width: 105px;
+            height: 105px;
+            display: block;
+            margin: 0 auto;
+        }
+        .qr-col-right {
+            width: 52%;
+            vertical-align: middle;
             text-align: left;
-        }
-        .qr-section.qr-side-by-side .promo-message {
-            font-size: 13px;
+            padding-left: 4px;
+            font-size: 12px;
             font-weight: bold;
-            max-width: 140px;
-            line-height: 1.2;
+            line-height: 1.25;
+            word-wrap: break-word;
         }
 
         .qr-section.qr-message-only .promo-message {
@@ -499,6 +514,7 @@ namespace proyecto_backend.Services
             max-width: 90%;
             margin: 0 auto;
             line-height: 1.3;
+            text-align: center;
         }
 
         .promo-message { font-weight: bold; }

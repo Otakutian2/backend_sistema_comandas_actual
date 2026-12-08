@@ -26,8 +26,9 @@ namespace proyecto_backend.Controllers
         }
 
         // POST /api/customer/{customerId}/addresses
+        // Abierto a cualquier usuario autenticado: quien toma un pedido para llevar
+        // puede registrar una dirección nueva del cliente al momento.
         [HttpPost]
-        [Authorize(Roles = "Administrador")]
         public async Task<ActionResult<CustomerAddressGet>> Create(int customerId, [FromBody] CustomerAddressPrincipal dto)
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);

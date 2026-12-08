@@ -1,4 +1,4 @@
-
+﻿
 using Microsoft.EntityFrameworkCore;
 using proyecto_backend.Models;
 
@@ -21,6 +21,8 @@ namespace proyecto_backend.Data
                 .OnDelete(DeleteBehavior.NoAction);
 
                 entity.HasIndex(r => new { r.CustomerId, r.CreatedAt });
+                // Listado de comprobantes ordenado/filtrado por fecha.
+                entity.HasIndex(r => r.CreatedAt);
             });
 
             // La FK de Parameter hacia Establishment también usa NoAction para no
@@ -47,6 +49,12 @@ namespace proyecto_backend.Data
                 .HasForeignKey(ca => ca.CustomerId)
                 .OnDelete(DeleteBehavior.NoAction);
 
+            // DNI único solo cuando está informado: los clientes sin documento guardan NULL
+            modelBuilder.Entity<Customer>()
+                .HasIndex(c => c.Dni)
+                .IsUnique()
+                .HasFilter("[dni] IS NOT NULL");
+
             // Customer → CustomerDocumentType (muchos-a-uno, NoAction)
             // El tipo de documento no debe arrastrar clientes al ser eliminado.
             modelBuilder.Entity<Customer>()
@@ -61,6 +69,14 @@ namespace proyecto_backend.Data
                 .HasOne(c => c.Customer)
                 .WithMany()
                 .HasForeignKey(c => c.CustomerId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // Command → CustomerAddress (FK opcional, NoAction): la dirección de entrega
+            // no debe arrastrar comandas; el texto queda además copiado en delivery_address.
+            modelBuilder.Entity<Command>()
+                .HasOne(c => c.CustomerAddress)
+                .WithMany()
+                .HasForeignKey(c => c.CustomerAddressId)
                 .OnDelete(DeleteBehavior.NoAction);
         }
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)

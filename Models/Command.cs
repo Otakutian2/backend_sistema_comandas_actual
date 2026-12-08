@@ -42,6 +42,17 @@ namespace proyecto_backend.Models
 
         public Customer? Customer { get; set; }
 
+        // Dirección de entrega elegida para un pedido para llevar (opcional: sin ella = recojo en local).
+        [Column("customer_address_id")]
+        public int? CustomerAddressId { get; set; }
+
+        public CustomerAddress? CustomerAddress { get; set; }
+
+        // Copia del texto de la dirección al momento del pedido (o texto libre para cliente anónimo).
+        [Column("delivery_address")]
+        [MaxLength(250)]
+        public string? DeliveryAddress { get; set; }
+
         public decimal Discount { get; set; }
         public string DiscountType { get; set; }
 
