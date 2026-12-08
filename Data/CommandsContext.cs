@@ -19,6 +19,10 @@ namespace proyecto_backend.Data
                 .WithMany(e => e.ReceiptCollection)
                 .HasForeignKey(e => e.EmployeeId)
                 .OnDelete(DeleteBehavior.NoAction);
+
+                entity.HasIndex(r => new { r.CustomerId, r.CreatedAt });
+                // Listado de comprobantes ordenado/filtrado por fecha.
+                entity.HasIndex(r => r.CreatedAt);
             });
 
             // La FK de Parameter hacia Establishment también usa NoAction para no
@@ -36,6 +40,44 @@ namespace proyecto_backend.Data
                       .HasFilter("[is_active] = 1")
                       .IsUnique();
             });
+
+            // CustomerAddress → Customer (muchos-a-uno, NoAction)
+            // No se elimina en cascada para no perder direcciones al borrar un cliente.
+            modelBuilder.Entity<CustomerAddress>()
+                .HasOne(ca => ca.Customer)
+                .WithMany(c => c.CustomerAddressCollection)
+                .HasForeignKey(ca => ca.CustomerId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // DNI único solo cuando está informado: los clientes sin documento guardan NULL
+            modelBuilder.Entity<Customer>()
+                .HasIndex(c => c.Dni)
+                .IsUnique()
+                .HasFilter("[dni] IS NOT NULL");
+
+            // Customer → CustomerDocumentType (muchos-a-uno, NoAction)
+            // El tipo de documento no debe arrastrar clientes al ser eliminado.
+            modelBuilder.Entity<Customer>()
+                .HasOne(c => c.DocumentType)
+                .WithMany()
+                .HasForeignKey(c => c.DocumentTypeId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // Command → Customer (FK opcional, NoAction)
+            // El cliente no debe arrastrar comandas al ser eliminado.
+            modelBuilder.Entity<Command>()
+                .HasOne(c => c.Customer)
+                .WithMany()
+                .HasForeignKey(c => c.CustomerId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // Command → CustomerAddress (FK opcional, NoAction): la dirección de entrega
+            // no debe arrastrar comandas; el texto queda además copiado en delivery_address.
+            modelBuilder.Entity<Command>()
+                .HasOne(c => c.CustomerAddress)
+                .WithMany()
+                .HasForeignKey(c => c.CustomerAddressId)
+                .OnDelete(DeleteBehavior.NoAction);
         }
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -58,6 +100,8 @@ namespace proyecto_backend.Data
         public DbSet<ReceiptType> ReceiptType { get; set; } = default!;
         public DbSet<ReceiptDetails> ReceiptDetails { get; set; } = default!;
         public DbSet<Customer> Customer { get; set; } = default!;
+        public DbSet<CustomerDocumentType> CustomerDocumentType { get; set; } = default!;
+        public DbSet<CustomerAddress> CustomerAddress { get; set; } = default!;
         public DbSet<CommandDetailsExtras> CommandDetailsExtras { get; set; } = default!;
         public DbSet<Parameter> Parameter { get; set; } = default!;
     }

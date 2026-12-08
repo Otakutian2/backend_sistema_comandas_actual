@@ -27,6 +27,8 @@ builder.Services.AddScoped<ICash, CashService>();
 builder.Services.AddScoped<IEstablishment, EstablishmentService>();
 builder.Services.AddScoped<IReceipt, ReceiptService>();
 builder.Services.AddScoped<ICustomer, CustomerService>();
+builder.Services.AddScoped<ICustomerAddress, CustomerAddressService>();
+builder.Services.AddScoped<ICustomerDocumentType, CustomerDocumentTypeService>();
 builder.Services.AddScoped<IReceiptType, ReceiptTypeServices>();
 builder.Services.AddScoped<IReport, ReportService>();
 builder.Services.AddScoped<IEmail, EmailService>();

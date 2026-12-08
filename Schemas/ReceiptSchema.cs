@@ -46,4 +46,17 @@ namespace proyecto_backend.Schemas
 
         public List<ReceiptDetailsGet> ReceiptDetailsCollection { get; set; }
     }
+
+    // Fila liviana del listado de comprobantes (solo lo que muestra la tabla).
+    public class ReceiptListItem
+    {
+        public int Id { get; set; }
+        public int CommandId { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public decimal TotalPrice { get; set; }
+        public string CustomerFullName { get; set; } = string.Empty;
+        public string WaiterFullName { get; set; } = string.Empty;
+        public string ReceiptTypeName { get; set; } = string.Empty;
+        public int CashId { get; set; }
+    }
 }

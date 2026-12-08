@@ -47,7 +47,7 @@ namespace proyecto_backend.Services
                 parameters.Add("RucEstablishment", receipt.Cash.Establishment.Ruc);
                 parameters.Add("ReceiptId", receipt.Id.ToString());
                 parameters.Add("NameCustomer", receipt.Customer.FirstName + " " + receipt.Customer.LastName);
-                parameters.Add("DniCustomer", receipt.Customer.Dni);
+                parameters.Add("DniCustomer", receipt.Customer.Dni ?? string.Empty);
                 parameters.Add("NameWaiter", receipt.Command.Employee.FirstName + " " + receipt.Command.Employee.LastName);
                 parameters.Add("NameCashier", receipt.Employee.FirstName + " " + receipt.Employee.LastName);
                 parameters.Add("NumberCash", receipt.CashId.ToString());

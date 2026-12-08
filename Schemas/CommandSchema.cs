@@ -9,6 +9,17 @@ namespace proyecto_backend.Schemas
         public string CustomerAnonymous { get; set; }
         public decimal Discount { get; set; }
         public string DiscountType { get; set; } = string.Empty;
+
+        // ID del cliente asociado a la comanda (opcional: anónimo o consumidor final sin registro).
+        public int? CustomerId { get; set; }
+
+        // Pedido para llevar: dirección registrada del cliente (opcional; sin ella = recojo en local).
+        public int? CustomerAddressId { get; set; }
+
+        // Texto de la dirección de entrega. En la respuesta es la copia guardada;
+        // en la petición solo se usa como texto libre para clientes anónimos.
+        [MaxLength(250, ErrorMessage = "La dirección de entrega no puede superar los 250 caracteres")]
+        public string DeliveryAddress { get; set; }
     }
 
     public class CommandCreate : CommandPrincipal
@@ -35,6 +46,8 @@ namespace proyecto_backend.Schemas
         public TableRestaurantGet TableRestaurant { get; set; }
         public CommandStateGet CommandState { get; set; }
         public EmployeeGet Employee { get; set; }
+        public int? CustomerId { get; set; }
+        public CustomerGet? Customer { get; set; }
         public List<CommandDetailsGet> CommandDetailsCollection { get; set; } = new List<CommandDetailsGet>();
     }
 
