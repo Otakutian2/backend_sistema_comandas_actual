@@ -1,9 +1,10 @@
-using Mapster;
+﻿using Mapster;
 using Microsoft.EntityFrameworkCore;
 using proyecto_backend.Data;
 using proyecto_backend.Interfaces;
 using proyecto_backend.Models;
 using proyecto_backend.Schemas;
+using proyecto_backend.Utils;
 
 namespace proyecto_backend.Services
 {
@@ -72,21 +73,123 @@ namespace proyecto_backend.Services
 
         // === Nuevos métodos (WU-05) ===
 
+        // Coincidencias para crear un cliente, comparando sin mayúsculas/minúsculas, espacios de más ni tildes.
+        // - Nombre idéntico: solo aviso (puede haber homónimos).
+        // - Documento: bloquea contra cualquier cliente (también dados de baja: el índice único de dni lo exige).
+        // - Teléfono / email: bloquean contra clientes activos.
+        public async Task<CustomerDuplicateCheckResult> CheckDuplicatesAsync(CustomerDuplicateCheckRequest request)
+        {
+            var nameKey = CustomerNormalizer.NameKey(request.FullName);
+            var documentKey = CustomerNormalizer.DocumentKey(request.Document);
+            var phoneKey = CustomerNormalizer.PhoneKey(request.Phone);
+            var emailKey = CustomerNormalizer.EmailKey(request.Email);
+
+            var result = new CustomerDuplicateCheckResult();
+            if (nameKey.Length == 0 && documentKey.Length == 0 && phoneKey.Length == 0 && emailKey.Length == 0)
+                return result;
+
+            // Proyección liviana; la comparación normalizada (tildes, espacios) se hace en memoria.
+            var candidates = await _context.Customer
+                .AsNoTracking()
+                .Select(c => new { c.Id, c.FullName, c.Document, c.Dni, c.Phone, c.Email, c.IsActive, c.IsFinalConsumer })
+                .ToListAsync();
+
+            // Nombres idénticos primero, luego parecidos (ver CustomerNormalizer.IsSimilarName).
+            var nameIds = nameKey.Length == 0
+                ? new List<int>()
+                : candidates
+                    .Where(c => c.IsActive && !c.IsFinalConsumer)
+                    .Select(c => new { c.Id, Key = CustomerNormalizer.NameKey(c.FullName) })
+                    .Where(c => CustomerNormalizer.IsSimilarName(nameKey, c.Key))
+                    .OrderBy(c => c.Key == nameKey ? 0 : 1)
+                    .ThenBy(c => c.Key)
+                    .Select(c => c.Id).Take(10).ToList();
+
+            int? documentId = documentKey.Length == 0
+                ? null
+                : candidates.FirstOrDefault(c =>
+                    CustomerNormalizer.DocumentKey(c.Document) == documentKey ||
+                    CustomerNormalizer.DocumentKey(c.Dni) == documentKey)?.Id;
+
+            int? phoneId = phoneKey.Length == 0
+                ? null
+                : candidates.FirstOrDefault(c => c.IsActive && !c.IsFinalConsumer &&
+                    CustomerNormalizer.PhoneKey(c.Phone) == phoneKey)?.Id;
+
+            int? emailId = emailKey.Length == 0
+                ? null
+                : candidates.FirstOrDefault(c => c.IsActive && !c.IsFinalConsumer &&
+                    CustomerNormalizer.EmailKey(c.Email) == emailKey)?.Id;
+
+            foreach (var id in nameIds)
+            {
+                var match = await GetByIdWithDetails(id);
+                if (match != null) result.NameMatches.Add(match);
+            }
+            if (documentId != null) result.DocumentMatch = await GetByIdWithDetails(documentId.Value);
+            if (phoneId != null) result.PhoneMatch = await GetByIdWithDetails(phoneId.Value);
+            if (emailId != null) result.EmailMatch = await GetByIdWithDetails(emailId.Value);
+            return result;
+        }
+
+        private static string Describe(CustomerGet c) =>
+            c.IsActive ? $"\"{c.FullName}\"" : $"\"{c.FullName}\" (dado de baja)";
+
         public async Task<CustomerGet> CreateFromDtoAsync(CustomerCreate dto)
         {
+            // 1. Limpieza: sin espacios al inicio/fin ni repetidos; vacíos => null.
+            dto.FullName = CustomerNormalizer.Clean(dto.FullName) ?? string.Empty;
+            dto.Document = CustomerNormalizer.Clean(dto.Document);
+            dto.Phone = CustomerNormalizer.Clean(dto.Phone);
+            dto.Email = CustomerNormalizer.Clean(dto.Email)?.ToLowerInvariant();
+
+            if (dto.FullName.Length < 3)
+                throw new DuplicateCustomerException(
+                    new Dictionary<string, string> { ["fullName"] = "El nombre completo debe tener al menos 3 caracteres." }, null);
+
             // Validar que si DocumentTypeId está seteado, también lo esté Document
             if (dto.DocumentTypeId.HasValue && string.IsNullOrWhiteSpace(dto.Document))
-                throw new InvalidOperationException("Si se especifica el tipo de documento, el documento es requerido.");
+                throw new DuplicateCustomerException(
+                    new Dictionary<string, string> { ["document"] = "Si se especifica el tipo de documento, el número es requerido." }, null);
 
-            // Validar unicidad (Document, DocumentTypeId) si ambos están presentes
-            if (!string.IsNullOrWhiteSpace(dto.Document) && dto.DocumentTypeId.HasValue)
+            // 2. Direcciones: limpias, mínimo 5 caracteres, sin repetidas, como máximo una principal.
+            var addresses = (dto.Addresses ?? new List<CustomerAddressPrincipal>())
+                .Select(a => new { Address = CustomerNormalizer.Clean(a.Address), a.IsPrimary })
+                .ToList();
+            var addressErrors = new Dictionary<string, string>();
+            if (addresses.Any(a => a.Address == null || a.Address.Length < 5))
+                addressErrors["addresses"] = "Cada dirección debe tener al menos 5 caracteres (eliminá las filas vacías).";
+            else if (addresses.Any(a => a.Address!.Length > 250))
+                addressErrors["addresses"] = "Cada dirección puede tener como máximo 250 caracteres.";
+            else if (addresses.GroupBy(a => CustomerNormalizer.NameKey(a.Address)).Any(g => g.Count() > 1))
+                addressErrors["addresses"] = "Hay direcciones repetidas.";
+            else if (addresses.Count(a => a.IsPrimary) > 1)
+                addressErrors["addresses"] = "Sólo una dirección puede ser principal.";
+            if (addressErrors.Count > 0)
+                throw new DuplicateCustomerException(addressErrors, null);
+
+            // 3. Duplicados que bloquean: documento, teléfono, email.
+            var check = await CheckDuplicatesAsync(new CustomerDuplicateCheckRequest
             {
-                var exists = await _context.Customer
-                    .AnyAsync(c => c.Document == dto.Document && c.DocumentTypeId == dto.DocumentTypeId && c.IsActive);
-                if (exists)
-                    throw new InvalidOperationException($"Ya existe un cliente con el documento {dto.Document}.");
+                Document = dto.Document,
+                Phone = dto.Phone,
+                Email = dto.Email
+            });
+            if (check.HasBlockingDuplicates)
+            {
+                var errors = new Dictionary<string, string>();
+                if (check.DocumentMatch != null)
+                    errors["document"] = $"El documento {dto.Document} ya está registrado para {Describe(check.DocumentMatch)}.";
+                if (check.PhoneMatch != null)
+                    errors["phone"] = $"El teléfono {dto.Phone} ya está registrado para {Describe(check.PhoneMatch)}.";
+                if (check.EmailMatch != null)
+                    errors["email"] = $"El email {dto.Email} ya está registrado para {Describe(check.EmailMatch)}.";
+                var existing = check.DocumentMatch ?? check.PhoneMatch ?? check.EmailMatch;
+                throw new DuplicateCustomerException(errors, existing?.Id);
             }
 
+            // 4. Cliente + direcciones en una sola transacción (no quedan clientes a medias).
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             var customer = new Customer
             {
                 FullName = dto.FullName,
@@ -100,31 +203,36 @@ namespace proyecto_backend.Services
                 // Legacy: derivados de FullName si están vacíos
                 FirstName = dto.FirstName ?? dto.FullName.Split(' ').FirstOrDefault() ?? string.Empty,
                 LastName = dto.LastName ?? string.Join(" ", dto.FullName.Split(' ').Skip(1)).Trim(),
-                Dni = dto.Dni ?? dto.Document ?? string.Empty
+                Dni = string.IsNullOrWhiteSpace(dto.Dni) ? dto.Document : dto.Dni
             };
 
-            await _context.Customer.AddAsync(customer);
-            await _context.SaveChangesAsync();
-
-            // Si hay direcciones, crearlas (respetando regla 1 primaria)
-            if (dto.Addresses != null && dto.Addresses.Any())
+            try
             {
-                var primaryCount = dto.Addresses.Count(a => a.IsPrimary);
-                if (primaryCount > 1)
-                    throw new InvalidOperationException("Sólo una dirección puede ser principal.");
+                await _context.Customer.AddAsync(customer);
+                await _context.SaveChangesAsync();
 
-                foreach (var dtoAddr in dto.Addresses)
+                bool hasPrimary = addresses.Any(a => a.IsPrimary);
+                for (int i = 0; i < addresses.Count; i++)
                 {
                     await _context.CustomerAddress.AddAsync(new CustomerAddress
                     {
                         CustomerId = customer.Id,
-                        Address = dtoAddr.Address,
-                        IsPrimary = dtoAddr.IsPrimary,
+                        Address = addresses[i].Address!,
+                        // Si ninguna se marcó como principal, la primera lo es.
+                        IsPrimary = hasPrimary ? addresses[i].IsPrimary : i == 0,
                         IsActive = true,
                         CreatedAt = DateTime.Now
                     });
                 }
                 await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (DbUpdateException)
+            {
+                await transaction.RollbackAsync();
+                // Carrera con otra alta simultánea o restricción única de la BD (p. ej. ix_customer_dni).
+                throw new InvalidOperationException(
+                    "No se pudo guardar el cliente: alguno de sus datos (documento, teléfono o email) acaba de ser registrado. Verificá y volvé a intentar.");
             }
 
             return (await GetByIdWithDetails(customer.Id))!;
@@ -224,9 +332,25 @@ namespace proyecto_backend.Services
                 .Take(pageSize)
                 .ToListAsync();
 
+            // Dirección principal activa de los clientes de la página (una sola consulta)
+            var customerIds = items.Select(c => c.Id).ToList();
+            var primaryAddresses = await _context.CustomerAddress
+                .AsNoTracking()
+                .Where(a => customerIds.Contains(a.CustomerId) && a.IsPrimary && a.IsActive)
+                .Select(a => new { a.CustomerId, a.Address })
+                .ToListAsync();
+            var primaryLookup = primaryAddresses
+                .GroupBy(a => a.CustomerId)
+                .ToDictionary(g => g.Key, g => g.First().Address);
+
             return new PagedResult<CustomerGet>
             {
-                Items = items.Select(c => c.Adapt<CustomerGet>()).ToList(),
+                Items = items.Select(c =>
+                {
+                    var dto = c.Adapt<CustomerGet>();
+                    dto.PrimaryAddress = primaryLookup.TryGetValue(c.Id, out var address) ? address : null;
+                    return dto;
+                }).ToList(),
                 Total = total,
                 Page = page,
                 PageSize = pageSize
@@ -271,40 +395,26 @@ namespace proyecto_backend.Services
             }
         }
 
-        public async Task<CustomerPurchaseHistoryDto?> GetPurchaseHistoryAsync(
-            int customerId,
-            DateTime? startDate = null,
-            DateTime? endDate = null,
-            int? receiptTypeId = null)
+        // Agregados (en base de datos) + plato favorito sobre un conjunto de comprobantes.
+        private async Task<CustomerPurchaseStatsDto> BuildPurchaseStatsAsync(IQueryable<Receipt> receipts)
         {
-            var customer = await _context.Customer
-                .AsNoTracking()
-                .FirstOrDefaultAsync(c => c.Id == customerId);
-            if (customer == null) return null;
-
-            var baseReceiptsQuery = _context.Receipt
-                .AsNoTracking()
-                .Where(r => r.CustomerId == customerId);
-
-            // 1. Estadísticas agregadas globales ejecutadas DIRECTO en base de datos (0 carga de entidades en memoria)
-            var statsAgg = await baseReceiptsQuery
+            var agg = await receipts
                 .GroupBy(r => 1)
                 .Select(g => new
                 {
                     TotalPurchases = g.Count(),
                     TotalSpent = g.Sum(r => r.TotalPrice),
+                    TotalDiscount = g.Sum(r => r.Discount),
+                    DiscountedPurchases = g.Count(r => r.Discount > 0),
+                    FirstPurchaseDate = g.Min(r => (DateTime?)r.CreatedAt),
                     LastPurchaseDate = g.Max(r => (DateTime?)r.CreatedAt)
                 })
                 .FirstOrDefaultAsync();
 
-            var totalPurchases = statsAgg?.TotalPurchases ?? 0;
-            var totalSpent = statsAgg != null ? Math.Round(statsAgg.TotalSpent * 10) / 10 : 0m;
-            var averageTicket = totalPurchases > 0 ? Math.Round(totalSpent / totalPurchases, 2) : 0m;
-            var lastPurchaseDate = statsAgg?.LastPurchaseDate;
+            var totalPurchases = agg?.TotalPurchases ?? 0;
+            var totalSpent = agg != null ? Math.Round(agg.TotalSpent * 10) / 10 : 0m;
 
-            // 2. Plato favorito ejecutado DIRECTO en base de datos (GROUP BY + TOP 1)
-            var favoriteGroup = await (from r in _context.Receipt
-                                       where r.CustomerId == customerId
+            var favoriteGroup = await (from r in receipts
                                        join cd in _context.CommandDetails on r.CommandId equals cd.CommandId
                                        join d in _context.Dish on cd.DishId equals d.Id
                                        group cd by d.Name into g
@@ -316,18 +426,41 @@ namespace proyecto_backend.Services
                                        })
                                        .FirstOrDefaultAsync();
 
-            var stats = new CustomerPurchaseStatsDto
+            return new CustomerPurchaseStatsDto
             {
                 TotalPurchases = totalPurchases,
                 TotalSpent = totalSpent,
-                AverageTicket = averageTicket,
+                AverageTicket = totalPurchases > 0 ? Math.Round(totalSpent / totalPurchases, 2) : 0m,
+                TotalDiscount = agg != null ? Math.Round(agg.TotalDiscount, 2) : 0m,
+                DiscountedPurchases = agg?.DiscountedPurchases ?? 0,
                 FavoriteDishName = favoriteGroup?.DishName,
                 FavoriteDishCount = favoriteGroup?.TotalCount ?? 0,
-                LastPurchaseDate = lastPurchaseDate
+                FirstPurchaseDate = agg?.FirstPurchaseDate,
+                LastPurchaseDate = agg?.LastPurchaseDate
             };
+        }
 
-            // 3. Consulta de recibos para la tabla (con filtros y limitada a 100 registros recientes para máxima velocidad)
-            var filteredQuery = baseReceiptsQuery;
+        public async Task<CustomerPurchaseHistoryDto?> GetPurchaseHistoryAsync(
+            int customerId,
+            DateTime? startDate = null,
+            DateTime? endDate = null,
+            int? receiptTypeId = null,
+            int page = 1,
+            int pageSize = 10)
+        {
+            var customer = await _context.Customer
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == customerId);
+            if (customer == null) return null;
+
+            if (page < 1) page = 1;
+            if (pageSize < 1) pageSize = 10;
+            if (pageSize > 50) pageSize = 50;
+
+            // 1. Filtros (fecha y tipo de comprobante) compartidos por KPIs y tabla
+            var filteredQuery = _context.Receipt
+                .AsNoTracking()
+                .Where(r => r.CustomerId == customerId);
 
             if (startDate.HasValue)
             {
@@ -345,9 +478,18 @@ namespace proyecto_backend.Services
                 filteredQuery = filteredQuery.Where(r => r.ReceiptTypeId == receiptTypeId.Value);
             }
 
+            // 2. KPIs del rango filtrado y del historial completo (sin filtros)
+            var stats = await BuildPurchaseStatsAsync(filteredQuery);
+            var lifetimeStats = await BuildPurchaseStatsAsync(
+                _context.Receipt.AsNoTracking().Where(r => r.CustomerId == customerId));
+            var totalPurchases = stats.TotalPurchases;
+
+            // 4. Página de recibos para la tabla (paginación server-side, el total es TotalPurchases)
             var recentReceipts = await filteredQuery
                 .OrderByDescending(r => r.CreatedAt)
-                .Take(100)
+                .ThenByDescending(r => r.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
                 .Select(r => new
                 {
                     r.Id,
@@ -356,6 +498,8 @@ namespace proyecto_backend.Services
                     r.CreatedAt,
                     TotalPrice = Math.Round(r.TotalPrice * 10) / 10,
                     Discount = r.Discount,
+                    IsTakeaway = r.Command != null && r.Command.TableRestaurantId == null,
+                    DeliveryAddress = r.Command != null ? r.Command.DeliveryAddress : null,
                     PaymentMethods = r.ReceiptDetailsCollection
                         .Where(rd => rd.PaymentMethod != null)
                         .Select(rd => rd.PaymentMethod.Name)
@@ -371,13 +515,17 @@ namespace proyecto_backend.Services
                     CustomerId = customer.Id,
                     CustomerFullName = customer.FullName ?? $"{customer.FirstName} {customer.LastName}".Trim(),
                     Stats = stats,
-                    Purchases = new List<CustomerPurchaseItemDto>()
+                    LifetimeStats = lifetimeStats,
+                    Purchases = new List<CustomerPurchaseItemDto>(),
+                    TotalCount = totalPurchases,
+                    Page = page,
+                    PageSize = pageSize
                 };
             }
 
             var commandIds = recentReceipts.Select(r => r.CommandId).Distinct().ToList();
 
-            // 4. Detalle de platos (guiado por ReceiptService.GetSalesDataPerDate)
+            // 5. Detalle de platos (guiado por ReceiptService.GetSalesDataPerDate)
             var dishesInfo = await (from cd in _context.CommandDetails
                                     join d in _context.Dish on cd.DishId equals d.Id
                                     where commandIds.Contains(cd.CommandId)
@@ -394,7 +542,7 @@ namespace proyecto_backend.Services
 
             var commandDetailIds = dishesInfo.Select(d => d.Id).ToList();
 
-            // 5. Extras de los platos (guiado por ReceiptService.GetSalesDataPerDate)
+            // 6. Extras de los platos (guiado por ReceiptService.GetSalesDataPerDate)
             var extrasInfo = await (from e in _context.CommandDetailsExtras
                                     join d in _context.Dish on e.ExtraDishId equals d.Id
                                     where commandDetailIds.Contains(e.CommandDetailsId)
@@ -443,6 +591,8 @@ namespace proyecto_backend.Services
                 CreatedAt = r.CreatedAt,
                 TotalPrice = r.TotalPrice,
                 Discount = r.Discount,
+                IsTakeaway = r.IsTakeaway,
+                DeliveryAddress = r.DeliveryAddress,
                 PaymentMethods = r.PaymentMethods,
                 Dishes = dishesLookup.TryGetValue(r.CommandId, out var dishesList) ? dishesList : new List<CustomerPurchaseDishItemDto>()
             }).ToList();
@@ -452,7 +602,11 @@ namespace proyecto_backend.Services
                 CustomerId = customer.Id,
                 CustomerFullName = customer.FullName ?? $"{customer.FirstName} {customer.LastName}".Trim(),
                 Stats = stats,
-                Purchases = purchases
+                LifetimeStats = lifetimeStats,
+                Purchases = purchases,
+                TotalCount = totalPurchases,
+                Page = page,
+                PageSize = pageSize
             };
         }
     }

@@ -1,4 +1,4 @@
-using Mapster;
+﻿using Mapster;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using proyecto_backend.Interfaces;
@@ -165,21 +165,37 @@ namespace proyecto_backend.Controllers
                 var created = await _customerService.CreateFromDtoAsync(dto);
                 return CreatedAtAction(nameof(GetDetails), new { id = created.Id }, created);
             }
+            catch (DuplicateCustomerException ex)
+            {
+                // Errores por campo (camelCase) para mostrarlos junto a cada input.
+                bool isDuplicate = ex.ExistingCustomerId != null;
+                var body = new { message = ex.Message, errors = ex.Errors, existingCustomerId = ex.ExistingCustomerId };
+                return isDuplicate ? Conflict(body) : BadRequest(body);
+            }
             catch (InvalidOperationException ex)
             {
                 return BadRequest(new { message = ex.Message });
             }
         }
 
-        // GET /api/customer/{id}/purchase-history?startDate=&endDate=&receiptTypeId=
+        // POST /api/customer/check-duplicates — coincidencias antes de crear (nombre avisa; documento, teléfono y email bloquean).
+        [HttpPost("check-duplicates")]
+        public async Task<ActionResult<CustomerDuplicateCheckResult>> CheckDuplicates([FromBody] CustomerDuplicateCheckRequest request)
+        {
+            return Ok(await _customerService.CheckDuplicatesAsync(request));
+        }
+
+        // GET /api/customer/{id}/purchase-history?startDate=&endDate=&receiptTypeId=&page=&pageSize=
         [HttpGet("{id}/purchase-history")]
         public async Task<ActionResult<CustomerPurchaseHistoryDto>> GetPurchaseHistory(
             int id,
             [FromQuery] DateTime? startDate,
             [FromQuery] DateTime? endDate,
-            [FromQuery] int? receiptTypeId)
+            [FromQuery] int? receiptTypeId,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10)
         {
-            var history = await _customerService.GetPurchaseHistoryAsync(id, startDate, endDate, receiptTypeId);
+            var history = await _customerService.GetPurchaseHistoryAsync(id, startDate, endDate, receiptTypeId, page, pageSize);
             if (history == null)
             {
                 return NotFound("Cliente no encontrado");

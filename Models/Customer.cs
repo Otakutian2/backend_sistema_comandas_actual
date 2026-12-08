@@ -5,7 +5,6 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace proyecto_backend.Models
 {
     [Table("customer")]
-    [Index(nameof(Dni), IsUnique = true)]
     public class Customer
     {
         public int Id { get; set; }
@@ -20,9 +19,9 @@ namespace proyecto_backend.Models
         [MaxLength(50)]
         public string LastName { get; set; }
 
-        [Required]
-        [MaxLength(8)]
-        public string Dni { get; set; }
+        // Legacy: nullable para que los clientes sin documento no choquen en ix_customer_dni (índice filtrado)
+        [MaxLength(20)]
+        public string? Dni { get; set; }
 
         public List<Receipt> ReceiptCollection { get; } = new List<Receipt>();
 

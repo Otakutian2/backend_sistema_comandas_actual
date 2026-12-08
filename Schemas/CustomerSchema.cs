@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+﻿using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 using System.ComponentModel.DataAnnotations;
 
 namespace proyecto_backend.Schemas
@@ -33,6 +33,39 @@ namespace proyecto_backend.Schemas
 
     public class CustomerCreate : CustomerPrincipal { }
 
+    // Datos a verificar antes de crear un cliente (coincidencias y duplicados).
+    public class CustomerDuplicateCheckRequest
+    {
+        public string? FullName { get; set; }
+        public string? Document { get; set; }
+        public string? Phone { get; set; }
+        public string? Email { get; set; }
+    }
+
+    // Resultado de la verificación. NameMatches solo avisa; Document/Phone/Email bloquean la creación.
+    public class CustomerDuplicateCheckResult
+    {
+        public List<CustomerGet> NameMatches { get; set; } = new();
+        public CustomerGet? DocumentMatch { get; set; }
+        public CustomerGet? PhoneMatch { get; set; }
+        public CustomerGet? EmailMatch { get; set; }
+        public bool HasBlockingDuplicates => DocumentMatch != null || PhoneMatch != null || EmailMatch != null;
+    }
+
+    // Error de creación bloqueado por duplicado: campo (camelCase) => mensaje.
+    public class DuplicateCustomerException : InvalidOperationException
+    {
+        public Dictionary<string, string> Errors { get; }
+        public int? ExistingCustomerId { get; }
+
+        public DuplicateCustomerException(Dictionary<string, string> errors, int? existingCustomerId)
+            : base(string.Join(" ", errors.Values))
+        {
+            Errors = errors;
+            ExistingCustomerId = existingCustomerId;
+        }
+    }
+
     public class CustomerUpdate : CustomerPrincipal { }
 
     public class CustomerGet : CustomerPrincipal
@@ -42,10 +75,11 @@ namespace proyecto_backend.Schemas
         public bool IsFinalConsumer { get; set; }
         public CustomerDocumentTypeGet? DocumentType { get; set; }
         public List<CustomerAddressGet> AddressList { get; set; } = new();
+        public string? PrimaryAddress { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime? UpdatedAt { get; set; }
 
-        // Legacy: deben tener valor por defecto (no nullables en DB) para que Mapster no rompa.
+        // Legacy: valor por defecto para que Mapster no rompa (dni puede ser NULL en DB).
         [ValidateNever] public string FirstName { get; set; } = string.Empty;
         [ValidateNever] public string LastName { get; set; } = string.Empty;
         [ValidateNever] public string Dni { get; set; } = string.Empty;
@@ -58,6 +92,9 @@ namespace proyecto_backend.Schemas
         public decimal AverageTicket { get; set; }
         public string? FavoriteDishName { get; set; }
         public int FavoriteDishCount { get; set; }
+        public decimal TotalDiscount { get; set; }
+        public int DiscountedPurchases { get; set; }
+        public DateTime? FirstPurchaseDate { get; set; }
         public DateTime? LastPurchaseDate { get; set; }
     }
 
@@ -86,6 +123,9 @@ namespace proyecto_backend.Schemas
         public DateTime CreatedAt { get; set; }
         public decimal TotalPrice { get; set; }
         public decimal Discount { get; set; }
+        // Pedido para llevar (comanda sin mesa) y su dirección de entrega guardada (null = recojo en local).
+        public bool IsTakeaway { get; set; }
+        public string? DeliveryAddress { get; set; }
         public List<string> PaymentMethods { get; set; } = new();
         public List<CustomerPurchaseDishItemDto> Dishes { get; set; } = new();
     }
@@ -95,6 +135,11 @@ namespace proyecto_backend.Schemas
         public int CustomerId { get; set; }
         public string CustomerFullName { get; set; } = string.Empty;
         public CustomerPurchaseStatsDto Stats { get; set; } = new();
+        // KPIs de todo el historial del cliente, sin filtros de fecha ni comprobante.
+        public CustomerPurchaseStatsDto LifetimeStats { get; set; } = new();
         public List<CustomerPurchaseItemDto> Purchases { get; set; } = new();
+        public int TotalCount { get; set; }
+        public int Page { get; set; }
+        public int PageSize { get; set; }
     }
 }

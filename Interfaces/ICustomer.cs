@@ -1,4 +1,4 @@
-using proyecto_backend.Models;
+﻿using proyecto_backend.Models;
 using proyecto_backend.Schemas;
 
 namespace proyecto_backend.Interfaces
@@ -15,12 +15,13 @@ namespace proyecto_backend.Interfaces
 
         // Nuevos métodos (WU-05)
         public Task<CustomerGet> CreateFromDtoAsync(CustomerCreate dto);
+        public Task<CustomerDuplicateCheckResult> CheckDuplicatesAsync(CustomerDuplicateCheckRequest request);
         public Task<CustomerGet?> Update(int id, CustomerUpdate dto);
         public Task<bool> Delete(int id);
         public Task<int> GetFinalConsumerIdAsync();
         public Task<CustomerGet?> GetByIdWithDetails(int id);
         public Task<PagedResult<CustomerGet>> SearchAsync(CustomerSearchFilters filters, int page = 1, int pageSize = 20);
-        public Task<CustomerPurchaseHistoryDto?> GetPurchaseHistoryAsync(int customerId, DateTime? startDate = null, DateTime? endDate = null, int? receiptTypeId = null);
+        public Task<CustomerPurchaseHistoryDto?> GetPurchaseHistoryAsync(int customerId, DateTime? startDate = null, DateTime? endDate = null, int? receiptTypeId = null, int page = 1, int pageSize = 10);
     }
 
     public class CustomerSearchFilters
