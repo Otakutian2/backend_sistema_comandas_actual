@@ -1,3 +1,4 @@
+using proyecto_backend.Schemas;
 using Microsoft.EntityFrameworkCore;
 using proyecto_backend.Data;
 using proyecto_backend.Dto;
@@ -14,6 +15,50 @@ namespace proyecto_backend.Services
         public ReceiptService(CommandContext context)
         {
             _context = context;
+        }
+
+        // Listado paginado y filtrado por fecha: solo las columnas de la tabla, ordenado en SQL, sin tracking.
+        public async Task<PagedResult<ReceiptListItem>> GetPagedAsync(DateTime? from, DateTime? to, int page, int pageSize)
+        {
+            if (page < 1) page = 1;
+            if (pageSize < 1) pageSize = 10;
+            if (pageSize > 100) pageSize = 100;
+
+            var query = _context.Receipt.AsNoTracking();
+            if (from.HasValue)
+                query = query.Where(r => r.CreatedAt >= from.Value.Date);
+            if (to.HasValue)
+            {
+                var endOfDay = to.Value.Date.AddDays(1).AddTicks(-1);
+                query = query.Where(r => r.CreatedAt <= endOfDay);
+            }
+
+            var total = await query.CountAsync();
+            var items = await query
+                .OrderByDescending(r => r.CreatedAt)
+                .ThenByDescending(r => r.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(r => new ReceiptListItem
+                {
+                    Id = r.Id,
+                    CommandId = r.CommandId,
+                    CreatedAt = r.CreatedAt,
+                    TotalPrice = r.TotalPrice,
+                    CustomerFullName = r.Customer == null
+                        ? string.Empty
+                        : (r.Customer.FullName != null && r.Customer.FullName != ""
+                            ? r.Customer.FullName
+                            : r.Customer.FirstName + " " + r.Customer.LastName),
+                    WaiterFullName = r.Command != null && r.Command.Employee != null
+                        ? r.Command.Employee.FirstName + " " + r.Command.Employee.LastName
+                        : string.Empty,
+                    ReceiptTypeName = r.ReceiptType != null ? r.ReceiptType.Name : string.Empty,
+                    CashId = r.CashId
+                })
+                .ToListAsync();
+
+            return new PagedResult<ReceiptListItem> { Items = items, Total = total, Page = page, PageSize = pageSize };
         }
 
         public async Task<List<Receipt>> GetAll()

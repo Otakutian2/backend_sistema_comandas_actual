@@ -1,4 +1,5 @@
 ﻿using Mapster;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Newtonsoft.Json;
 using proyecto_backend.Dto;
@@ -12,6 +13,7 @@ namespace proyecto_backend.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [Authorize] // Comprobantes exponen datos de clientes y montos: solo usuarios autenticados.
     public class ReceiptController : Controller
     {
         private readonly IReceipt _receiptService;
@@ -43,6 +45,18 @@ namespace proyecto_backend.Controllers
 
 
             return Ok(listReceipt.OrderByDescending(x => x.CreatedAt));
+        }
+
+        // GET api/receipt/paged?from=2026-12-01&to=2026-12-08&page=1&pageSize=10
+        // Listado liviano para la tabla de comprobantes (paginado en SQL).
+        [HttpGet("paged")]
+        public async Task<ActionResult<PagedResult<ReceiptListItem>>> GetReceiptsPaged(
+            [FromQuery] DateTime? from,
+            [FromQuery] DateTime? to,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10)
+        {
+            return Ok(await _receiptService.GetPagedAsync(from, to, page, pageSize));
         }
 
         [HttpGet("{id}")]
