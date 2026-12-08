@@ -41,9 +41,44 @@ namespace proyecto_backend.Services
                 Directory.CreateDirectory(directory);
             }
 
-            using (var fs = new FileStream(absolutePath, FileMode.Create))
+            // Normalización y preparación para impresión térmica:
+            // 1. Convertir a imagen cuadrada con fondo blanco puro (elimina transparencias que en térmicas salen negras).
+            // 2. Garantizar una "Quiet Zone" (margen blanco) de al menos 8% para evitar colisiones con texto o márgenes.
+            using (var memoryStream = new MemoryStream())
             {
-                await file.CopyToAsync(fs);
+                await file.CopyToAsync(memoryStream);
+                memoryStream.Position = 0;
+
+                using (var originalImage = System.Drawing.Image.FromStream(memoryStream))
+                {
+                    int canvasSize = Math.Max(500, Math.Max(originalImage.Width, originalImage.Height));
+                    int padding = (int)(canvasSize * 0.08); // Margen blanco (quiet zone) garantizado
+                    int contentSize = canvasSize - (padding * 2);
+
+                    float ratioX = (float)contentSize / originalImage.Width;
+                    float ratioY = (float)contentSize / originalImage.Height;
+                    float ratio = Math.Min(ratioX, ratioY);
+
+                    int destWidth = (int)(originalImage.Width * ratio);
+                    int destHeight = (int)(originalImage.Height * ratio);
+                    int destX = padding + (contentSize - destWidth) / 2;
+                    int destY = padding + (contentSize - destHeight) / 2;
+
+                    using (var bmp = new System.Drawing.Bitmap(canvasSize, canvasSize, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+                    {
+                        using (var g = System.Drawing.Graphics.FromImage(bmp))
+                        {
+                            g.Clear(System.Drawing.Color.White);
+                            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+                            g.DrawImage(originalImage, new System.Drawing.Rectangle(destX, destY, destWidth, destHeight));
+                        }
+
+                        bmp.Save(absolutePath, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
             }
 
             return relativePath;
@@ -77,9 +112,29 @@ namespace proyecto_backend.Services
                 Directory.CreateDirectory(directory);
             }
 
-            using (var fs = new FileStream(absolutePath, FileMode.Create))
+            // Normalización para impresión térmica: aplanar fondo a blanco para evitar que transparencias se impriman negras
+            using (var memoryStream = new MemoryStream())
             {
-                await file.CopyToAsync(fs);
+                await file.CopyToAsync(memoryStream);
+                memoryStream.Position = 0;
+
+                using (var originalImage = System.Drawing.Image.FromStream(memoryStream))
+                {
+                    using (var bmp = new System.Drawing.Bitmap(originalImage.Width, originalImage.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+                    {
+                        using (var g = System.Drawing.Graphics.FromImage(bmp))
+                        {
+                            g.Clear(System.Drawing.Color.White);
+                            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+                            g.DrawImage(originalImage, new System.Drawing.Rectangle(0, 0, originalImage.Width, originalImage.Height));
+                        }
+
+                        bmp.Save(absolutePath, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
             }
 
             return relativePath;
