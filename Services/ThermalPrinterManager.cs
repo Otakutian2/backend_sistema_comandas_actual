@@ -434,6 +434,19 @@ namespace proyecto_backend.Services
             padding-top: 3px;
         }
 
+        /* --- LOGO: limitado para que no desborde el ancho ni alargue el ticket --- */
+        .logo-section { text-align: center; margin: 0 0 6px 0; }
+        .logo-img {
+            display: block;
+            margin: 0 auto;
+            height: 90px;
+            width: auto;
+            max-width: 60%;
+        }
+
+        /* Evita que un producto se parta entre páginas */
+        .row-product, .row-extra, .row-obs { page-break-inside: avoid; }
+
         /* --- ESTRUCTURA Y CABECERA --- */
         .header-title { text-align: center; margin-bottom: 10px; }
         .brand { font-size: 24px; font-weight: bold; letter-spacing: 2px; }
